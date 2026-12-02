@@ -1,0 +1,622 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IA - Control Arduino</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #101827;
+  color: white;
+}
+
+header {
+  background: #17243a;
+  padding: 22px;
+  text-align: center;
+  border-bottom: 2px solid #263d5c;
+}
+
+header h1 {
+  margin: 0;
+  color: #4cc9f0;
+}
+
+main {
+  max-width: 1050px;
+  margin: auto;
+  padding: 20px;
+}
+
+.panel {
+  background: #1b293d;
+  padding: 20px;
+  margin-bottom: 20px;
+  border-radius: 14px;
+  border: 1px solid #30435e;
+}
+
+h2 {
+  color: #4cc9f0;
+  margin-top: 0;
+}
+
+button {
+  padding: 13px 20px;
+  border: none;
+  border-radius: 8px;
+  background: #087fce;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+  margin: 5px;
+}
+
+button:hover { background: #0969a9; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+
+.status {
+  display: inline-block;
+  padding: 9px 13px;
+  border-radius: 7px;
+  background: #653b30;
+  color: #ffb4a2;
+  margin: 8px 0;
+}
+
+.connected {
+  background: #174b38;
+  color: #70f0b1;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(280px,1fr));
+  gap: 20px;
+}
+
+#webcam-container {
+  display: flex;
+  justify-content: center;
+  min-height: 220px;
+  background: #0d1725;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+canvas {
+  max-width: 100%;
+  height: auto;
+}
+
+.led-grid {
+  display: grid;
+  grid-template-columns: repeat(3,1fr);
+  gap: 15px;
+}
+
+.led-card {
+  background: #111d2e;
+  padding: 20px 5px;
+  text-align: center;
+  border-radius: 10px;
+  border: 1px solid #30435e;
+}
+
+.led {
+  width: 37px;
+  height: 37px;
+  border-radius: 50%;
+  margin: auto auto 12px;
+  background: #343b46;
+  border: 3px solid #687080;
+  transition: .2s;
+}
+
+.led.active {
+  background: #00ff65;
+  border-color: #a1ffc4;
+  box-shadow: 0 0 20px #00ff65;
+}
+
+.led-card strong {
+  display: block;
+  font-size: 14px;
+}
+
+small { color: #a9b8cc; }
+
+#prediction {
+  color: #70f0b1;
+  font-size: 21px;
+  font-weight: bold;
+}
+
+.progress {
+  height: 8px;
+  background: #34445a;
+  border-radius: 5px;
+  overflow: hidden;
+  margin-top: 7px;
+}
+
+.bar {
+  height: 100%;
+  background: #4cc9f0;
+  width: 0%;
+}
+
+#results { margin-top: 15px; }
+.result { margin-bottom: 12px; }
+
+footer {
+  text-align: center;
+  padding: 20px;
+  color: #8295ad;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>SISTEMA DE INTELIGENCIA ARTIFICIAL</h1>
+  <p>TEACHABLE MACHINE + CONTROL ARDUINO</p>
+</header>
+
+<main>
+
+<section class="panel">
+  <h2>1. Conexión con Arduino</h2>
+
+  <p>Estado del dispositivo:</p>
+  <span id="arduinoStatus" class="status">
+    DESCONECTADO
+  </span>
+
+  <p id="deviceInfo">No hay ningún puerto serial conectado.</p>
+
+  <button id="connectBtn" onclick="connectArduino()">
+    CONECTAR CON ARDUINO
+  </button>
+
+  <button onclick="disconnectArduino()">
+    DESCONECTAR
+  </button>
+
+  <p><small>
+    Se pueden seleccionar puertos USB físicos o puertos
+    COM virtuales disponibles en el sistema.
+  </small></p>
+</section>
+
+<div class="layout">
+
+<section class="panel">
+  <h2>2. Reconocimiento de imágenes</h2>
+
+  <p>Estado del modelo:</p>
+  <span id="modelStatus" class="status">
+    MODELO NO CARGADO
+  </span>
+
+  <br>
+
+  <button id="loadBtn" onclick="loadModel()">
+    CARGAR MODELO
+  </button>
+
+  <button id="startBtn" onclick="startCamera()" disabled>
+    INICIAR CÁMARA
+  </button>
+
+  <button onclick="stopCamera()">
+    DETENER CÁMARA
+  </button>
+
+  <div id="webcam-container"></div>
+
+  <p>Clase detectada:</p>
+  <div id="prediction">Esperando...</div>
+
+  <p>Confianza: <span id="confidence">0%</span></p>
+
+  <div id="results"></div>
+</section>
+
+<section class="panel">
+  <h2>3. Indicadores LED</h2>
+  <p>Un LED corresponde a cada clase del modelo.</p>
+
+  <div class="led-grid" id="ledContainer"></div>
+
+  <p id="ledStatus">
+    Ninguna clase detectada.
+  </p>
+</section>
+
+</div>
+
+<section class="panel">
+  <h2>4. Información del sistema</h2>
+  <p id="systemInfo">Sistema preparado.</p>
+  <p id="serialInfo">Comunicación serial inactiva.</p>
+</section>
+
+</main>
+
+<footer>
+  Sistema de reconocimiento mediante inteligencia artificial
+</footer>
+
+<script>
+const MODEL_URL = "./model.json";
+const METADATA_URL = "./metadata.json";
+
+let model = null;
+let webcam = null;
+let port = null;
+let writer = null;
+let running = false;
+let predicting = false;
+let classes = [];
+let activeLed = -1;
+let lastSent = "";
+
+const ledContainer = document.getElementById("ledContainer");
+
+function setStatus(element, text, connected) {
+  element.textContent = text;
+  element.className = connected
+    ? "status connected"
+    : "status";
+}
+
+// Crear los seis indicadores iniciales.
+function createLeds(labels) {
+  ledContainer.innerHTML = "";
+
+  labels.forEach((label, index) => {
+    const card = document.createElement("div");
+    card.className = "led-card";
+    card.innerHTML = `
+      <div class="led" id="led${index}"></div>
+      <strong>LED ${index + 1}</strong>
+      <small class="class-name"></small>
+    `;
+    card.querySelector(".class-name").textContent = label;
+    ledContainer.appendChild(card);
+  });
+}
+
+function updateLeds(selected) {
+  classes.forEach((_, index) => {
+    const led = document.getElementById("led" + index);
+    if (led) {
+      led.classList.toggle("active", index === selected);
+    }
+  });
+
+  if (selected >= 0) {
+    document.getElementById("ledStatus").textContent =
+      "LED " + (selected + 1) + " ENCENDIDO";
+  } else {
+    document.getElementById("ledStatus").textContent =
+      "Ninguna clase detectada.";
+  }
+}
+
+// Cargar modelo Teachable Machine.
+async function loadModel() {
+  try {
+    setStatus(
+      document.getElementById("modelStatus"),
+      "CARGANDO MODELO...",
+      false
+    );
+
+    model = await tmImage.load(MODEL_URL, METADATA_URL);
+
+    classes = model.getClassLabels();
+
+    if (classes.length !== 6) {
+      throw new Error(
+        "El modelo debe contener exactamente 6 clases. Detectadas: " +
+        classes.length
+      );
+    }
+
+    createLeds(classes);
+
+    setStatus(
+      document.getElementById("modelStatus"),
+      "MODELO CARGADO",
+      true
+    );
+
+    document.getElementById("startBtn").disabled = false;
+    document.getElementById("systemInfo").textContent =
+      "Modelo cargado correctamente con 6 clases.";
+
+  } catch (error) {
+    alert("Error al cargar el modelo: " + error.message);
+    console.error(error);
+
+    setStatus(
+      document.getElementById("modelStatus"),
+      "ERROR AL CARGAR",
+      false
+    );
+  }
+}
+
+// Conectar con Arduino físico o puerto virtual.
+async function connectArduino() {
+  if (!("serial" in navigator)) {
+    alert(
+      "Tu navegador no admite Web Serial. " +
+      "Utiliza Chrome o Edge en una conexión segura."
+    );
+    return;
+  }
+
+  try {
+    port = await navigator.serial.requestPort();
+
+    await port.open({ baudRate: 9600 });
+
+    writer = port.writable.getWriter();
+
+    setStatus(
+      document.getElementById("arduinoStatus"),
+      "ARDUINO CONECTADO",
+      true
+    );
+
+    document.getElementById("deviceInfo").textContent =
+      "Puerto serial conectado. Tipo: no identificado automáticamente.";
+
+    document.getElementById("serialInfo").textContent =
+      "Comunicación serial activa a 9600 baudios.";
+
+    document.getElementById("systemInfo").textContent =
+      "Arduino conectado correctamente.";
+
+    // Escuchar desconexiones del dispositivo.
+    port.addEventListener("disconnect", handleDisconnect);
+
+  } catch (error) {
+    console.error(error);
+
+    alert("No se pudo conectar con Arduino: " + error.message);
+  }
+}
+
+async function sendToArduino(message) {
+  if (!writer || !port || !port.writable) return;
+
+  try {
+    if (message === lastSent) return;
+
+    await writer.write(
+      new TextEncoder().encode(message + "\n")
+    );
+
+    lastSent = message;
+
+  } catch (error) {
+    console.error("Error serial:", error);
+    document.getElementById("serialInfo").textContent =
+      "Error en la comunicación serial.";
+  }
+}
+
+async function disconnectArduino() {
+  try {
+    if (writer) {
+      await writer.releaseLock();
+      writer = null;
+    }
+
+    if (port) {
+      await port.close();
+      port = null;
+    }
+  } catch (error) {
+    console.error(error);
+  }
+
+  setStatus(
+    document.getElementById("arduinoStatus"),
+    "DESCONECTADO",
+    false
+  );
+
+  document.getElementById("deviceInfo").textContent =
+    "No hay ningún puerto serial conectado.";
+
+  document.getElementById("serialInfo").textContent =
+    "Comunicación serial inactiva.";
+
+  lastSent = "";
+  updateLeds(-1);
+}
+
+function handleDisconnect() {
+  port = null;
+  writer = null;
+  lastSent = "";
+
+  setStatus(
+    document.getElementById("arduinoStatus"),
+    "ARDUINO DESCONECTADO",
+    false
+  );
+
+  document.getElementById("deviceInfo").textContent =
+    "El dispositivo serial se desconectó.";
+
+  document.getElementById("serialInfo").textContent =
+    "Comunicación serial inactiva.";
+
+  updateLeds(-1);
+}
+
+// Iniciar cámara.
+async function startCamera() {
+  if (!model) {
+    alert("Primero debes cargar el modelo.");
+    return;
+  }
+
+  try {
+    if (running) return;
+
+    webcam = new tmImage.Webcam(320, 240, true);
+
+    await webcam.setup();
+    await webcam.play();
+
+    document.getElementById("webcam-container").innerHTML = "";
+    document.getElementById("webcam-container")
+      .appendChild(webcam.canvas);
+
+    running = true;
+    predictLoop();
+
+  } catch (error) {
+    alert("Error al iniciar la cámara: " + error.message);
+    console.error(error);
+  }
+}
+
+// Reconocimiento continuo.
+async function predictLoop() {
+  if (!running || !webcam || predicting) return;
+
+  predicting = true;
+
+  try {
+    webcam.update();
+
+    const predictions = await model.predict(webcam.canvas);
+
+    let bestIndex = 0;
+    let bestProbability = 0;
+
+    predictions.forEach((prediction, index) => {
+      if (prediction.probability > bestProbability) {
+        bestProbability = prediction.probability;
+        bestIndex = index;
+      }
+    });
+
+    showPredictions(predictions);
+
+    // Umbral mínimo de confianza.
+    const threshold = 0.75;
+
+    if (bestProbability >= threshold) {
+      document.getElementById("prediction").textContent =
+        classes[bestIndex];
+
+      document.getElementById("confidence").textContent =
+        (bestProbability * 100).toFixed(1) + "%";
+
+      activeLed = bestIndex;
+      updateLeds(bestIndex);
+
+      // LED 1 = clase 1, LED 2 = clase 2, etc.
+      if (writer) {
+        await sendToArduino("LED:" + (bestIndex + 1));
+      }
+
+    } else {
+      document.getElementById("prediction").textContent =
+        "SIN CLASIFICACIÓN";
+
+      document.getElementById("confidence").textContent =
+        (bestProbability * 100).toFixed(1) + "%";
+
+      activeLed = -1;
+      updateLeds(-1);
+
+      if (writer) await sendToArduino("LED:0");
+    }
+
+  } catch (error) {
+    console.error("Error de predicción:", error);
+  } finally {
+    predicting = false;
+  }
+
+  if (running) {
+    requestAnimationFrame(predictLoop);
+  }
+}
+
+function showPredictions(predictions) {
+  const results = document.getElementById("results");
+  results.innerHTML = "";
+
+  predictions.forEach((prediction, index) => {
+    const percent = prediction.probability * 100;
+
+    const row = document.createElement("div");
+    row.className = "result";
+
+    const label = document.createElement("small");
+    label.textContent = classes[index] + ": " +
+      percent.toFixed(1) + "%";
+
+    const progress = document.createElement("div");
+    progress.className = "progress";
+
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.style.width = percent + "%";
+
+    progress.appendChild(bar);
+    row.appendChild(label);
+    row.appendChild(progress);
+    results.appendChild(row);
+  });
+}
+
+async function stopCamera() {
+  running = false;
+
+  if (webcam) {
+    webcam.stop();
+    webcam = null;
+  }
+
+  document.getElementById("webcam-container").innerHTML = "";
+
+  if (writer) {
+    await sendToArduino("LED:0");
+  }
+
+  updateLeds(-1);
+
+  document.getElementById("prediction").textContent =
+    "Cámara detenida.";
+}
+
+// Detectar desconexión serial mediante eventos del navegador.
+if ("serial" in navigator) {
+  navigator.serial.addEventListener("disconnect", handleDisconnect);
+}
+</script>
+
+</body>
+</html>
